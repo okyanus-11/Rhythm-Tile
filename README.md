@@ -26,7 +26,9 @@ YouTube's embedded player refuses pages opened as files (`file://`). Put the fol
 
 The level is built automatically in Chrome and Edge on a computer. Press *Listen and build level* and allow this tab to be shared with its sound on. The official player plays the video once, the game listens to its own tab, and the same analysis used for audio files finds the notes. The sound stays in memory until the notes are found and is never saved.
 
-It takes as long as the song, because the video has to play. Firefox, Safari and phones cannot listen to a tab; there you can tap the notes yourself, or use an audio file.
+It takes as long as the song, because the video has to play.
+
+Firefox, Safari and phones cannot listen to a tab. There the game listens through the microphone: play the video through speakers in a quiet room. Firefox on Linux usually offers a "Monitor of ..." input, which hears the computer directly. An audio file always gives the best result.
 
 ## How a level is made
 

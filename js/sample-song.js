@@ -1,6 +1,6 @@
 /**
  * sample-song.js
- * A short original étude rendered to PCM with the Web Audio API, for trying
+ * A short original étude synthesised in code, for trying
  * the game without a file at hand. It only produces sound: the level is made
  * by running that sound through the same analysis as any uploaded song.
  */
@@ -50,37 +50,56 @@
   };
 
   MP.sampleSong.render = async function render() {
-    const rate = 44100;
+    const rate = 44100, TABLE = 2048;
     const notes = MP.sampleSong.score();
-    const Offline = root.OfflineAudioContext || root.webkitOfflineAudioContext;
-    const ctx = new Offline(2, Math.ceil((notes[notes.length - 1].t + 5) * rate), rate);
-    const out = ctx.createDynamicsCompressor();
-    out.threshold.value = -14;
-    out.connect(ctx.destination);
-    const partials = new Float32Array([0, 1, 0.5, 0.28, 0.17, 0.1, 0.06, 0.04]);
-    const wave = ctx.createPeriodicWave(new Float32Array(partials.length), partials);
+    const length = Math.ceil((notes[notes.length - 1].t + 5) * rate);
+    const left = new Float32Array(length), right = new Float32Array(length);
+
+    // Two wavetables, bright and mellow. A struck string starts as the first
+    // and fades into the second.
+    const table = (partials) => {
+      const w = new Float32Array(TABLE + 1);
+      for (let i = 0; i <= TABLE; i++) {
+        for (let h = 0; h < partials.length; h++) w[i] += partials[h] * Math.sin(2 * Math.PI * (h + 1) * i / TABLE);
+      }
+      return w;
+    };
+    const bright = table([1, 0.5, 0.28, 0.17, 0.1, 0.06, 0.04]), mellow = table([1, 0.32, 0.08, 0.02]);
+
+    let pause = performance.now();
     for (const n of notes) {
-      const osc = ctx.createOscillator();
-      const env = ctx.createGain();
-      const tone = ctx.createBiquadFilter();
-      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-      const f = 440 * Math.pow(2, (n.midi - 69) / 12);
-      osc.setPeriodicWave(wave);
-      osc.frequency.value = f;
-      tone.type = 'lowpass';
-      tone.frequency.setValueAtTime(Math.min(12000, f * 9), n.t);
-      tone.frequency.exponentialRampToValueAtTime(Math.max(300, f * 2), n.t + 0.5);
-      const level = n.vel * 0.2;
-      env.gain.setValueAtTime(0, n.t);
-      env.gain.linearRampToValueAtTime(level, n.t + 0.004);
-      env.gain.exponentialRampToValueAtTime(level * 0.35, n.t + 0.35);
-      env.gain.exponentialRampToValueAtTime(level * 0.12, n.t + Math.max(0.4, n.len));
-      env.gain.linearRampToValueAtTime(0, n.t + Math.max(0.4, n.len) + 0.12);
-      osc.connect(tone); tone.connect(env);
-      if (pan) { pan.pan.value = Math.max(-0.6, Math.min(0.6, (n.midi - 62) / 40)); env.connect(pan); pan.connect(out); } else env.connect(out);
-      osc.start(n.t);
-      osc.stop(n.t + Math.max(0.4, n.len) + 0.15);
+      const from = Math.round(n.t * rate), hold = Math.max(0.4, n.len);
+      const count = Math.min(length - from, Math.round((hold + 0.12) * rate));
+      const step = 440 * Math.pow(2, (n.midi - 69) / 12) * TABLE / rate;
+      const pan = (Math.max(-0.6, Math.min(0.6, (n.midi - 62) / 40)) + 1) * Math.PI / 4;
+      const gl = Math.cos(pan) * 1.3, gr = Math.sin(pan) * 1.3, level = n.vel * 0.2;
+      // Per-sample factors for the two decay stages and for the tone.
+      const d1 = Math.pow(0.35, 1 / (0.35 * rate)), d2 = Math.pow(0.12 / 0.35, 1 / (Math.max(0.05, hold - 0.35) * rate)), dt = Math.exp(-1 / (0.18 * rate));
+      let env = level, tone = 1, phase = 0;
+      for (let i = 0; i < count; i++) {
+        const t = i / rate, k = phase | 0;
+        let v = (mellow[k] + (bright[k] - mellow[k]) * tone) * env;
+        if (t < 0.004) v *= t / 0.004;
+        else if (t > hold) v *= Math.max(0, 1 - (t - hold) / 0.12);
+        left[from + i] += v * gl;
+        right[from + i] += v * gr;
+        env *= t < 0.35 ? d1 : d2;
+        tone *= dt;
+        phase += step;
+        if (phase >= TABLE) phase -= TABLE;
+      }
+      if (performance.now() - pause > 30) { // keep the page responsive
+        await new Promise((r) => setTimeout(r, 0));
+        pause = performance.now();
+      }
     }
-    return ctx.startRendering();
+    // Gentle saturation rounds off the loudest chords.
+    for (let i = 0; i < length; i++) { left[i] = Math.tanh(left[i] * 1.4) * 0.8; right[i] = Math.tanh(right[i] * 1.4) * 0.8; }
+
+    const Offline = root.OfflineAudioContext || root.webkitOfflineAudioContext;
+    const buffer = new Offline(2, 1, rate).createBuffer(2, length, rate);
+    buffer.copyToChannel(left, 0);
+    buffer.copyToChannel(right, 1);
+    return buffer;
   };
 })(typeof self !== 'undefined' ? self : globalThis);

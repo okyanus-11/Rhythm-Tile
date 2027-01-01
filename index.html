@@ -51,7 +51,7 @@
         </div>
         <p class="error" id="yt-error" role="alert"></p>
       </form>
-      <p class="quiet">The game plays the video once, listens for the notes and builds the level by itself. Your browser asks you to allow listening to this tab. This works in Chrome and Edge on a computer.</p>
+      <p class="quiet">The game plays the video once, listens for the notes and builds the level by itself. Your browser asks for permission first. Chrome and Edge on a computer hear the video directly; other browsers and phones use the microphone.</p>
       <p class="quiet" id="yt-file-note" hidden>You opened the game as a file, and YouTube videos only play on pages with a web address. The README shows how to start one in a minute. Audio files work right here.</p>
     </section>
   </div>
@@ -72,6 +72,7 @@
       <p class="big-line" id="listen-state" role="status"></p>
       <div class="actions">
         <button class="btn primary" id="listen-start">Listen and build level</button>
+        <button class="btn" id="listen-mic">Listen with the microphone</button>
         <button class="btn" id="listen-early" hidden>Build from what it has heard</button>
       </div>
       <p class="error" id="listen-error" role="alert"></p>

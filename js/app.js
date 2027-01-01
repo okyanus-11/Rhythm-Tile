@@ -181,7 +181,8 @@
       if (!p.transport.duration) throw new Error('Live streams cannot be used. Choose a normal video.');
       if (p.transport.duration > 15 * 60) throw new Error('That video is longer than 15 minutes. Choose a shorter one.');
       $('listen-song').textContent = p.title;
-      $('listen-start').disabled = !MP.tabListener.supported();
+      $('listen-start').disabled = false;
+      $('listen-mic').disabled = !!MP.tabListener.inputObstacle();
       $('tap-record').disabled = false;
     } catch (err) {
       if (project !== p) return;
@@ -206,30 +207,44 @@
   function openListen() {
     show('listen');
     const p = project, wave = $('listen-wave'), start = $('listen-start'), early = $('listen-early'), state = $('listen-state'), error = $('listen-error');
-    const can = MP.tabListener.supported();
-    let ear = null, timer = 0, closed = false, heard = 0, peaks = null, quietAt = 0;
+    const can = MP.tabListener.supported(), mic = $('listen-mic'), micNo = MP.tabListener.inputObstacle();
+    let ear = null, timer = 0, closed = false, ending = false, heard = 0, peaks = null, quietAt = 0;
     const length = () => (p.transport ? p.transport.duration : 0);
     const reset = () => {
       clearInterval(timer);
       if (ear) { ear.close(); ear = null; }
       if (p.transport) { p.transport.onended = null; p.transport.halt(); }
-      start.hidden = false; early.hidden = true; wave.hidden = true;
+      start.hidden = !can; mic.hidden = false; early.hidden = true; wave.hidden = true;
       $('listen-tap').hidden = false;
       state.textContent = '';
     };
     reset();
     error.textContent = '';
     $('listen-song').textContent = p.title;
-    start.disabled = !(can && p.transport);
+    start.disabled = !p.transport;
+    mic.disabled = !p.transport || !!micNo;
+    mic.classList.toggle('primary', !can);
+    const linuxFox = /Firefox/.test(navigator.userAgent) && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+    const micHelp = 'Play the sound through speakers, not headphones, keep the room quiet, and allow the microphone when asked.' +
+      (linuxFox ? ' If the list of microphones includes one that starts with “Monitor of”, choose it: it hears the computer directly, with no room noise.' : '');
+    const shared = ' The video plays once from start to finish and the level builds itself. The sound is only used to find the notes, and is not saved.';
     $('listen-help').textContent = can
-      ? 'Press the button, then allow this tab to be shared with its sound on. The video plays once from start to finish and the level builds itself. The sound is only used to find the notes, and is not saved.'
-      : MP.tabListener.obstacle() + ' You can also tap the notes yourself here, or go back and use an audio file.';
+      ? 'Press the button, then allow this tab to be shared with its sound on.' + shared
+      : micNo ? micNo + ' You can also tap the notes yourself here, or go back and use an audio file.'
+      : 'This browser cannot hear the video directly, so the game listens through the microphone. ' + micHelp + shared;
 
-    const finish = () => {
-      if (!ear) return;
-      const sound = ear.assemble(), level = ear.level;
+    const finish = async () => {
+      if (!ear || ending) return;
+      ending = true;
+      clearInterval(timer);
+      const level = ear.level;
+      let sound;
+      try { sound = await ear.assemble(); } catch (err) { ending = false; reset(); error.textContent = 'The recording could not be prepared (' + err.message + ').'; return; }
+      ending = false;
+      if (closed) return;
+      const viaMic = ear.kind === 'input';
       reset();
-      if (level < 0.003) { error.textContent = 'No sound came through. Check that the video is not muted, and that “Also share tab audio” is on when you allow it.'; return; }
+      if (level < 0.003) { error.textContent = viaMic ? 'The microphone heard nothing. Turn the speakers up, unplug headphones, and check that the right input was chosen.' : 'No sound came through. Check that the video is not muted, and that “Also share tab audio” is on when you allow it.'; return; }
       if (sound.seconds < 15) { error.textContent = 'Too little of the video was heard to build a level. Let it play for longer.'; return; }
       p.sound = sound.samples;
       p.peaks = wavePeaks(sound.samples, length());
@@ -237,15 +252,15 @@
       generate();
     };
 
-    start.onclick = async () => {
+    const begin = async (open) => {
       error.textContent = '';
-      start.disabled = true;
+      start.disabled = mic.disabled = true;
       try {
-        const opened = await MP.tabListener.open();
+        const opened = await open();
         if (closed) { opened.close(); return; }
         ear = opened;
-      } catch (err) { if (!closed) error.textContent = err.message; return; } finally { start.disabled = false; }
-      start.hidden = true; $('listen-tap').hidden = true; wave.hidden = false;
+      } catch (err) { if (!closed) error.textContent = err.message; return; } finally { start.disabled = false; mic.disabled = !!micNo; }
+      start.hidden = true; mic.hidden = true; $('listen-tap').hidden = true; wave.hidden = false;
       heard = 0; quietAt = 0; peaks = new Float32Array(300);
       state.textContent = 'Starting the video. An advert may play first.';
       const tr = p.transport;
@@ -277,6 +292,8 @@
         previous = v;
       }, 100);
     };
+    start.onclick = () => begin(MP.tabListener.open);
+    mic.onclick = () => begin(MP.tabListener.openInput);
     early.onclick = finish;
     $('listen-tap').onclick = () => { openTapAlong(); $('tap-record').disabled = !p.transport; };
     frame = () => { if (!wave.hidden && peaks) MP.drawOverview(wave, { peaks, duration: length(), position: heard }); };
