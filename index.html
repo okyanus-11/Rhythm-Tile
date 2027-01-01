@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#0a1020">
+<meta name="description" content="Turn any song into a piano-tile level and play it in your browser.">
+<title>Rhythm Tile</title>
+<link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-screen="menu">
+<noscript>This game needs JavaScript.</noscript>
+
+<!-- 1. Main menu: the four choices are four falling tiles -->
+<main class="screen menu" id="menu" aria-labelledby="menu-title">
+  <header class="menu-head">
+    <h1 id="menu-title" tabindex="-1">Rhythm Tile</h1>
+    <p>Bring a song. It listens for the notes and turns them into tiles.</p>
+  </header>
+  <nav class="lanes" aria-label="Main menu">
+    <div class="lane"><button class="tile" style="--y:34%" data-go="import"><span class="tile-name">Choose a song</span><span class="tile-note">Audio file or YouTube link</span><kbd>D</kbd></button></div>
+    <div class="lane"><button class="tile" style="--y:52%" data-act="sample"><span class="tile-name">Play the étude</span><span class="tile-note">A short piece to try first</span><kbd>F</kbd></button></div>
+    <div class="lane"><button class="tile" style="--y:28%" data-go="saved"><span class="tile-name">Saved levels</span><span class="tile-note" id="saved-count">None yet</span><kbd>J</kbd></button></div>
+    <div class="lane"><button class="tile" style="--y:46%" data-act="settings"><span class="tile-name">Settings</span><span class="tile-note">Keys, visualizer, timing</span><kbd>K</kbd></button></div>
+  </nav>
+</main>
+
+<!-- 2. Song import -->
+<main class="screen page" id="import" aria-labelledby="import-title" hidden>
+  <header class="bar"><button class="text-btn" data-go="menu">Back</button></header>
+  <h2 id="import-title" tabindex="-1">Choose a song</h2>
+  <div class="two">
+    <section aria-labelledby="file-h">
+      <h3 id="file-h">Audio file</h3>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="audio/*,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac,.opus,.webm">
+        <span class="drop-main">Drop a song here or browse</span>
+        <span class="drop-sub">MP3, WAV, OGG, M4A or FLAC, up to 15 minutes. It stays on this device.</span>
+      </label>
+      <p class="error" id="file-error" role="alert"></p>
+    </section>
+    <section aria-labelledby="yt-h">
+      <h3 id="yt-h">YouTube link</h3>
+      <form id="yt-form" novalidate>
+        <label for="yt-url">Video address</label>
+        <div class="field-row">
+          <input id="yt-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…">
+          <button class="btn" type="submit">Open video</button>
+        </div>
+        <p class="error" id="yt-error" role="alert"></p>
+      </form>
+      <p class="quiet">The game plays the video once, listens for the notes and builds the level by itself. Your browser asks you to allow listening to this tab. This works in Chrome and Edge on a computer.</p>
+      <p class="quiet" id="yt-file-note" hidden>You opened the game as a file, and YouTube videos only play on pages with a web address. The README shows how to start one in a minute. Audio files work right here.</p>
+    </section>
+  </div>
+</main>
+
+<!-- 2b. Automatic listening to a YouTube video -->
+<main class="screen page tap" id="listen" aria-labelledby="listen-title" hidden>
+  <header class="bar"><button class="text-btn" data-go="import">Back</button></header>
+  <div class="tap-grid">
+    <div>
+      <h2 id="listen-title" tabindex="-1">Build from this video</h2>
+      <p class="song-name" id="listen-song"></p>
+      <div class="yt-slot"></div>
+    </div>
+    <div class="listen-side">
+      <p id="listen-help"></p>
+      <canvas id="listen-wave" class="wave" aria-hidden="true"></canvas>
+      <p class="big-line" id="listen-state" role="status"></p>
+      <div class="actions">
+        <button class="btn primary" id="listen-start">Listen and build level</button>
+        <button class="btn" id="listen-early" hidden>Build from what it has heard</button>
+      </div>
+      <p class="error" id="listen-error" role="alert"></p>
+      <button class="link-btn" id="listen-tap">Tap the notes myself instead</button>
+    </div>
+  </div>
+</main>
+
+<!-- 2c. Fallback: tap-along recording -->
+<main class="screen page tap" id="tapalong" aria-labelledby="tap-title" hidden>
+  <header class="bar"><button class="text-btn" data-act="leave-tap">Back</button></header>
+  <div class="tap-grid">
+    <div>
+      <h2 id="tap-title" tabindex="-1">Tap along</h2>
+      <p class="quiet">Press record, then tap the notes you hear. Use the four lanes, or <span id="tap-keys">D F J K</span>. Low notes left, high notes right works well.</p>
+      <div class="yt-slot"></div>
+      <div class="actions">
+        <button class="btn primary" id="tap-record">Record</button>
+        <button class="btn" id="tap-done" disabled>Use these taps</button>
+        <span class="quiet" id="tap-count" role="status">No taps yet</span>
+      </div>
+      <p class="error" id="tap-error" role="alert"></p>
+    </div>
+    <div class="pads" id="pads" aria-hidden="true"><i>D</i><i>F</i><i>J</i><i>K</i></div>
+  </div>
+</main>
+
+<!-- 3. Difficulty: marked like a score, from soft to very loud -->
+<main class="screen menu" id="difficulty" aria-labelledby="diff-title" hidden>
+  <header class="menu-head">
+    <button class="text-btn" data-act="leave-difficulty">Back</button>
+    <h2 id="diff-title" tabindex="-1">How hard?</h2>
+    <p class="song-name" id="diff-song"></p>
+  </header>
+  <div class="lanes">
+    <div class="lane"><button class="tile" style="--y:54%" data-difficulty="easy"><em class="dyn" aria-hidden="true">p</em><span class="tile-name">Easy</span><span class="tile-note">Strong beats only</span><kbd>D</kbd></button></div>
+    <div class="lane"><button class="tile" style="--y:46%" data-difficulty="normal"><em class="dyn" aria-hidden="true">mf</em><span class="tile-name">Normal</span><span class="tile-note">Beats and some notes between</span><kbd>F</kbd></button></div>
+    <div class="lane"><button class="tile" style="--y:38%" data-difficulty="hard"><em class="dyn" aria-hidden="true">f</em><span class="tile-name">Hard</span><span class="tile-note">Fast runs, a few doubles</span><kbd>J</kbd></button></div>
+    <div class="lane"><button class="tile" style="--y:30%" data-difficulty="expert"><em class="dyn" aria-hidden="true">ff</em><span class="tile-name">Expert</span><span class="tile-note">Nearly every note</span><kbd>K</kbd></button></div>
+  </div>
+</main>
+
+<!-- 4. Level generation -->
+<main class="screen page generate" id="generate" aria-labelledby="gen-title" hidden>
+  <h2 id="gen-title" tabindex="-1">Listening</h2>
+  <p class="song-name" id="gen-song"></p>
+  <canvas id="gen-wave" class="wave" aria-hidden="true"></canvas>
+  <p id="gen-stage" role="status"></p>
+  <dl class="facts" id="gen-facts"></dl>
+  <p class="error" id="gen-error" role="alert"></p>
+  <div class="actions"><button class="btn" id="gen-cancel">Cancel</button></div>
+</main>
+
+<!-- 5. Level preview and editor -->
+<main class="screen editor" id="preview" aria-labelledby="pre-title" hidden>
+  <div class="editor-stage"><canvas id="pre-stage" aria-label="Preview of the level playing itself" role="img"></canvas></div>
+  <div class="editor-panel">
+    <header class="bar"><button class="text-btn" data-act="leave-preview">Back</button></header>
+    <h2 id="pre-title" tabindex="-1"></h2>
+    <p class="quiet" id="pre-facts"></p>
+    <div class="yt-slot" id="pre-yt" hidden></div>
+    <p class="big-line" id="pre-stats" role="status"></p>
+    <div class="actions">
+      <button class="btn primary" id="pre-play">Play</button>
+      <button class="btn" id="pre-save">Save level</button>
+      <button class="btn" id="pre-again">Analyze again</button>
+    </div>
+
+    <fieldset class="seg" id="set-difficulty"><legend>Difficulty</legend>
+      <label><input type="radio" name="difficulty" value="easy"><span>Easy</span></label>
+      <label><input type="radio" name="difficulty" value="normal"><span>Normal</span></label>
+      <label><input type="radio" name="difficulty" value="hard"><span>Hard</span></label>
+      <label><input type="radio" name="difficulty" value="expert"><span>Expert</span></label>
+    </fieldset>
+    <div class="slider"><label for="set-density">Tile density</label><output id="out-density"></output><input type="range" id="set-density" min="0.5" max="1.6" step="0.05"></div>
+    <div class="slider"><label for="set-speed">Tile speed</label><output id="out-speed"></output><input type="range" id="set-speed" min="0.6" max="2" step="0.05"></div>
+    <div class="slider"><label for="set-offset">Timing offset</label><output id="out-offset"></output><input type="range" id="set-offset" min="-200" max="200" step="5"></div>
+    <fieldset class="seg" id="set-follow"><legend>Tiles play</legend>
+      <label><input type="radio" name="follow" value="melody"><span>Melody</span></label>
+      <label><input type="radio" name="follow" value="balanced"><span>Mixed</span></label>
+      <label><input type="radio" name="follow" value="rhythm"><span>Rhythm</span></label>
+    </fieldset>
+    <fieldset class="seg" id="set-pattern"><legend>Lanes</legend>
+      <label><input type="radio" name="pattern" value="melody"><span>High is right</span></label>
+      <label><input type="radio" name="pattern" value="mirror"><span>High is left</span></label>
+      <label><input type="radio" name="pattern" value="hands"><span>Swap hands</span></label>
+    </fieldset>
+    <div class="checks">
+      <label><input type="checkbox" id="set-holds"> Long tiles</label>
+      <label><input type="checkbox" id="set-doubles"> Double tiles <span class="quiet">(hard with a mouse)</span></label>
+    </div>
+
+  </div>
+  <div class="editor-strip">
+    <button class="btn round" id="pre-toggle" aria-label="Stop preview">❚❚</button>
+    <canvas id="pre-map" tabindex="0" role="slider" aria-label="Position in song" aria-valuemin="0"></canvas>
+  </div>
+</main>
+
+<!-- 6. Gameplay -->
+<main class="screen game" id="game" aria-label="Game" hidden>
+  <div class="yt-slot" id="game-yt" hidden></div>
+  <canvas id="viz" aria-hidden="true"></canvas>
+  <div class="stage" id="stage">
+    <canvas id="game-canvas" role="img" aria-label="Piano tiles falling in four lanes"></canvas>
+    <div class="hud">
+      <div class="progress"><i id="hud-progress"></i></div>
+      <div class="hud-row">
+        <div class="hud-side"><span id="hud-acc">100%</span><small>accuracy</small></div>
+        <div class="hud-main"><span id="hud-score">0</span><small id="hud-combo"></small></div>
+        <button class="hud-pause" id="hud-pause" aria-label="Pause">❚❚</button>
+      </div>
+      <div class="health" id="hud-health"><i></i></div>
+    </div>
+    <div class="overlay" id="pause" hidden>
+      <h2 id="pause-title" tabindex="-1">Paused</h2>
+      <div class="slider"><label for="pause-offset">Timing offset</label><output id="out-pause-offset"></output><input type="range" id="pause-offset" min="-200" max="200" step="5"></div>
+      <div class="slider"><label for="pause-volume">Volume</label><output id="out-pause-volume"></output><input type="range" id="pause-volume" min="0" max="1" step="0.05"></div>
+      <div class="stack">
+        <button class="btn primary" id="pause-resume">Resume</button>
+        <button class="btn" id="pause-restart">Restart</button>
+        <button class="btn" id="pause-visual"></button>
+        <button class="btn" id="pause-quit">Leave song</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- 7. Results -->
+<main class="screen page results" id="results" aria-labelledby="res-title" hidden>
+  <p class="song-name" id="res-song"></p>
+  <div class="res-top">
+    <div class="rank" id="res-rank"></div>
+    <div><h2 id="res-title" tabindex="-1"></h2><p class="res-score" id="res-score"></p><p class="quiet" id="res-best"></p></div>
+  </div>
+  <dl class="facts" id="res-facts"></dl>
+  <div class="timing" id="res-timing"><canvas id="res-hist" aria-hidden="true"></canvas><p id="res-timing-text"></p><button class="btn" id="res-fix" hidden></button></div>
+  <div class="actions">
+    <button class="btn primary" id="res-again">Play again</button>
+    <button class="btn" id="res-edit">Edit level</button>
+    <button class="btn" id="res-save">Save level</button>
+    <button class="btn" data-go="menu">Menu</button>
+  </div>
+</main>
+
+<!-- 8. Saved levels -->
+<main class="screen page" id="saved" aria-labelledby="saved-title" hidden>
+  <header class="bar"><button class="text-btn" data-go="menu">Back</button></header>
+  <h2 id="saved-title" tabindex="-1">Saved levels</h2>
+  <ul class="level-list" id="level-list"></ul>
+  <div id="saved-empty" hidden><p>Nothing saved yet. Build a level, then choose Save level to keep it here with its song.</p><button class="btn primary" data-go="import">Choose a song</button></div>
+  <input type="file" id="reattach" accept="audio/*" hidden>
+</main>
+
+<div id="yt-dock" hidden></div>
+
+<dialog id="settings" aria-labelledby="set-title">
+  <form method="dialog">
+    <h2 id="set-title">Settings</h2>
+    <div class="slider"><label for="opt-volume">Volume</label><output id="out-volume"></output><input type="range" id="opt-volume" min="0" max="1" step="0.05"></div>
+    <div class="slider"><label for="opt-offset">Timing on this device</label><output id="out-global"></output><input type="range" id="opt-offset" min="-250" max="250" step="5"></div>
+    <div class="calibrate">
+      <button type="button" class="btn" id="cal-start">Measure it</button>
+      <button type="button" class="btn" id="cal-tap" hidden>Tap on each click</button>
+      <p class="quiet" id="cal-text" role="status">Useful with Bluetooth headphones: tap along to 12 clicks and the delay is set for you.</p>
+    </div>
+    <fieldset class="seg" id="opt-visual"><legend>Visualizer</legend>
+      <label><input type="radio" name="visual" value="spectrum"><span>Spectrum</span></label>
+      <label><input type="radio" name="visual" value="wave"><span>Wave</span></label>
+      <label><input type="radio" name="visual" value="melody"><span>Melody</span></label>
+      <label><input type="radio" name="visual" value="off"><span>Off</span></label>
+    </fieldset>
+    <div class="keys">
+      <p id="keys-h">Keys</p>
+      <div class="key-row" id="key-row" role="group" aria-labelledby="keys-h"></div>
+      <div class="key-foot"><p class="quiet" id="key-text" role="status">Choose a key to change it.</p><button type="button" class="link-btn" id="key-reset">Reset keys</button></div>
+    </div>
+    <div class="checks col">
+      <label><input type="checkbox" id="opt-nofail"> Practice mode: mistakes never end the song</label>
+      <label><input type="checkbox" id="opt-calm"> Reduce motion and sparks</label>
+      <label><input type="checkbox" id="opt-keys"> Show key letters on the lanes</label>
+    </div>
+    <div class="actions"><button class="btn primary" value="close">Done</button></div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="js/beat-detector.js"></script>
+<script src="js/audio-analyzer.js"></script>
+<script src="js/level-generator.js"></script>
+<script src="js/audio-engine.js"></script>
+<script src="js/sample-song.js"></script>
+<script src="js/youtube.js"></script>
+<script src="js/tab-listener.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/game-engine.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/visualizer.js"></script>
+<script src="js/input-handler.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
